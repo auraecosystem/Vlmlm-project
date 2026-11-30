@@ -306,6 +306,16 @@ public:
   const CIRGenFunctionInfo *curFnInfo = nullptr;
   QualType fnRetTy;
 
+  /// Whether loads and stores in this function get TBAA access tags.
+  bool emitTBAATags = true;
+
+  /// Attaches the TBAA access tag of \p tbaaInfo to the load or store \p op,
+  /// unless this function does not emit TBAA access tags.
+  void decorateOperationWithTBAA(mlir::Operation *op, TBAAAccessInfo tbaaInfo) {
+    if (emitTBAATags)
+      cgm.decorateOperationWithTBAA(op, tbaaInfo);
+  }
+
   /// The current function or global initializer that is generated code for.
   /// This is usually a cir::FuncOp, but it can also be a cir::GlobalOp for
   /// global initializers.
@@ -1111,9 +1121,13 @@ public:
   Address makeNaturalAddressForPointer(mlir::Value ptr, QualType t,
                                        CharUnits alignment,
                                        bool forPointeeType = false,
-                                       LValueBaseInfo *baseInfo = nullptr) {
-    if (alignment.isZero())
+                                       LValueBaseInfo *baseInfo = nullptr,
+                                       TBAAAccessInfo *tbaaInfo = nullptr) {
+    if (alignment.isZero()) {
+      if (tbaaInfo)
+        *tbaaInfo = cgm.getTBAAAccessInfo(t);
       alignment = cgm.getNaturalTypeAlignment(t, baseInfo);
+    }
     return Address(ptr, convertTypeForMem(t), alignment);
   }
 
@@ -1140,7 +1154,12 @@ public:
   }
 
   LValue makeAddrLValue(Address addr, QualType ty, LValueBaseInfo baseInfo) {
-    return LValue::makeAddr(addr, ty, baseInfo);
+    return makeAddrLValue(addr, ty, baseInfo, cgm.getTBAAAccessInfo(ty));
+  }
+
+  LValue makeAddrLValue(Address addr, QualType ty, LValueBaseInfo baseInfo,
+                        TBAAAccessInfo tbaaInfo) {
+    return LValue::makeAddr(addr, ty, baseInfo, tbaaInfo);
   }
 
   void initializeVTablePointers(mlir::Location loc,
@@ -1936,7 +1955,8 @@ public:
   LValue emitMatrixSubscriptExpr(const MatrixSubscriptExpr *e);
 
   Address emitArrayToPointerDecay(const Expr *e,
-                                  LValueBaseInfo *baseInfo = nullptr);
+                                  LValueBaseInfo *baseInfo = nullptr,
+                                  TBAAAccessInfo *tbaaInfo = nullptr);
 
   std::pair<mlir::Value, mlir::Type>
   emitAsmInputLValue(const TargetInfo::ConstraintInfo &info, LValue inputValue,
@@ -2487,7 +2507,8 @@ public:
   RValue emitLoadOfLValue(LValue lv, SourceLocation loc);
 
   Address emitLoadOfReference(LValue refLVal, mlir::Location loc,
-                              LValueBaseInfo *pointeeBaseInfo);
+                              LValueBaseInfo *pointeeBaseInfo,
+                              TBAAAccessInfo *pointeeTBAAInfo = nullptr);
   LValue emitLoadOfReferenceLValue(Address refAddr, mlir::Location loc,
                                    QualType refTy, AlignmentSource source);
 
@@ -2498,6 +2519,7 @@ public:
   mlir::Value emitLoadOfScalar(LValue lvalue, SourceLocation loc);
   mlir::Value emitLoadOfScalar(Address addr, bool isVolatile, QualType ty,
                                SourceLocation loc, LValueBaseInfo baseInfo,
+                               TBAAAccessInfo tbaaInfo,
                                bool isNontemporal = false);
 
   /// Emit code to compute a designator that specifies the location
@@ -2567,8 +2589,16 @@ public:
   /// into the address of a local variable.  In such a case, it's quite
   /// reasonable to just ignore the returned alignment when it isn't from an
   /// explicit source.
+  /// Emits `pointer +/- index` for the pointer arithmetic expression \p expr.
+  mlir::Value emitPointerArithmetic(const BinaryOperator *expr,
+                                    const Expr *pointerOperand,
+                                    mlir::Value pointer,
+                                    const Expr *indexOperand, mlir::Value index,
+                                    bool isSubtraction);
+
   Address emitPointerWithAlignment(const clang::Expr *expr,
-                                   LValueBaseInfo *baseInfo = nullptr);
+                                   LValueBaseInfo *baseInfo = nullptr,
+                                   TBAAAccessInfo *tbaaInfo = nullptr);
 
   /// Emits a reference binding to the passed in expression.
   RValue emitReferenceBindingToExpr(const Expr *e);
@@ -2602,7 +2632,8 @@ public:
 
   void emitStoreOfScalar(mlir::Value value, Address addr, bool isVolatile,
                          clang::QualType ty, LValueBaseInfo baseInfo,
-                         bool isInit = false, bool isNontemporal = false);
+                         TBAAAccessInfo tbaaInfo, bool isInit = false,
+                         bool isNontemporal = false);
   void emitStoreOfScalar(mlir::Value value, LValue lvalue, bool isInit);
 
   void emitStoreThroughExtVectorComponentLValue(RValue src, LValue dst);

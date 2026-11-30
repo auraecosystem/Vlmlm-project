@@ -2065,9 +2065,9 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
   const BinaryOperator *expr = cast<BinaryOperator>(op.e);
 
   mlir::Value pointer = op.lhs;
-  Expr *pointerOperand = expr->getLHS();
+  const Expr *pointerOperand = expr->getLHS();
   mlir::Value index = op.rhs;
-  Expr *indexOperand = expr->getRHS();
+  const Expr *indexOperand = expr->getRHS();
 
   // In the case of subtraction, the FE has ensured that the LHS is always the
   // pointer. However, addition can have the pointer on either side. We will
@@ -2077,6 +2077,14 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
     std::swap(pointer, index);
     std::swap(pointerOperand, indexOperand);
   }
+  return cgf.emitPointerArithmetic(expr, pointerOperand, pointer, indexOperand,
+                                   index, isSubtraction);
+}
+
+mlir::Value CIRGenFunction::emitPointerArithmetic(
+    const BinaryOperator *expr, const Expr *pointerOperand, mlir::Value pointer,
+    const Expr *indexOperand, mlir::Value index, bool isSubtraction) {
+  CIRGenFunction &cgf = *this;
   assert(mlir::isa<cir::PointerType>(pointer.getType()) &&
          "Need a pointer operand");
   assert(mlir::isa<cir::IntType>(index.getType()) && "Need an integer operand");
@@ -2099,7 +2107,7 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
   //   The pointer type is not byte-sized.
   //
   if (BinaryOperator::isNullPointerArithmeticExtension(
-          cgf.getContext(), op.opcode, expr->getLHS(), expr->getRHS()))
+          cgf.getContext(), expr->getOpcode(), expr->getLHS(), expr->getRHS()))
     return cgf.getBuilder().createIntToPtr(index, pointer.getType());
 
   // Differently from LLVM codegen, ABI bits for index sizes is handled during
@@ -2107,7 +2115,7 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
 
   // If this is subtraction, negate the index.
   if (isSubtraction)
-    index = cgf.getBuilder().createNeg(cgf.getLoc(op.e->getExprLoc()), index);
+    index = cgf.getBuilder().createNeg(cgf.getLoc(expr->getExprLoc()), index);
 
   assert(!cir::MissingFeatures::sanitizers());
 
@@ -2122,7 +2130,7 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
   if (const VariableArrayType *vla =
           cgf.getContext().getAsVariableArrayType(elementType)) {
     mlir::Value numElements = cgf.getVLASize(vla).numElts;
-    mlir::Location loc = cgf.getLoc(op.e->getExprLoc());
+    mlir::Location loc = cgf.getLoc(expr->getExprLoc());
     index = cgf.getBuilder().createCast(cir::CastKind::integral, index,
                                         numElements.getType());
     // GEP indexes are signed, and scaling an index isn't permitted to
@@ -2139,7 +2147,7 @@ static mlir::Value emitPointerArithmetic(CIRGenFunction &cgf,
 
   assert(!cir::MissingFeatures::sanitizers());
   return cir::PtrStrideOp::create(cgf.getBuilder(),
-                                  cgf.getLoc(op.e->getExprLoc()),
+                                  cgf.getLoc(expr->getExprLoc()),
                                   pointer.getType(), pointer, index);
 }
 
@@ -2703,7 +2711,8 @@ mlir::Value ScalarExprEmitter::VisitCastExpr(CastExpr *ce) {
     mlir::Type destElemTy = cgf.convertTypeForMem(destTy);
     Address destAddr = sourceAddr.withElementType(cgf.getBuilder(), destElemTy);
     LValue destLVal = cgf.makeAddrLValue(destAddr, destTy);
-    assert(!cir::MissingFeatures::opTBAA());
+    if (kind == CK_LValueToRValueBitCast)
+      destLVal.setTBAAInfo(TBAAAccessInfo::getMayAliasInfo());
     return emitLoadOfLValue(destLVal, ce->getExprLoc());
   }
 
