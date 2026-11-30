@@ -2287,7 +2287,7 @@ public:
               /*substring=*/mlir::ValueRange{index, index},
               /*complexPart=*/std::nullopt,
               /*shape=*/mlir::Value{}, /*typeParams=*/mlir::ValueRange{length},
-              fir::FortranVariableFlagsAttr{});
+              /*cosubscrits=*/mlir::ValueRange{}, fir::FortranVariableFlagsAttr{});
           auto chrVal = fir::LoadOp::create(builder, loc, singleChr);
           mlir::Value intVal = fir::ExtractValueOp::create(
               builder, loc, intTy, chrVal, builder.getArrayAttr(idxAttr));
@@ -2529,6 +2529,7 @@ public:
         /*substring=*/mlir::ValueRange{one, lenTrim},
         /*complexPart=*/std::nullopt, /*shape=*/mlir::Value{},
         /*typeParams=*/mlir::ValueRange{lenTrim},
+        /*cosubscrits=*/mlir::ValueRange{},
         fir::FortranVariableFlagsAttr{});
 
     // The temporary holds LEN_TRIM(x) characters. When LEN(x) is constant it
@@ -2671,7 +2672,7 @@ public:
           /*substring=*/mlir::ValueRange{index, index},
           /*complexPart=*/std::nullopt,
           /*shape=*/mlir::Value{}, /*typeParams=*/mlir::ValueRange{oneIdx},
-          fir::FortranVariableFlagsAttr{});
+          /*cosubscrits=*/mlir::ValueRange{}, fir::FortranVariableFlagsAttr{});
       auto chrVal = fir::LoadOp::create(builder, loc, singleChr);
       mlir::Value intVal = fir::ExtractValueOp::create(
           builder, loc, intTy, chrVal, builder.getArrayAttr(idxAttr));
