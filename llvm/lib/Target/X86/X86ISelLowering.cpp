@@ -46983,6 +46983,7 @@ bool X86TargetLowering::isGuaranteedNotToBeUndefOrPoisonForTargetNode(
   case X86ISD::SETCC:
   case X86ISD::SETCC_CARRY:
     return true;
+  case X86ISD::PCMPGT:
   case X86ISD::VSHLI:
   case X86ISD::VSRAI:
   case X86ISD::VSRLI: {
@@ -47000,10 +47001,21 @@ bool X86TargetLowering::isGuaranteedNotToBeUndefOrPoisonForTargetNode(
              return DAG.isGuaranteedNotToBeUndefOrPoison(V, Kind, Depth + 1);
            });
   }
+  case X86ISD::HADD: {
+    APInt DemandedLHS, DemandedRHS;
+    getHorizDemandedElts(Op.getValueType(), DemandedElts, DemandedLHS,
+                         DemandedRHS);
+    return (!DemandedLHS ||
+            DAG.isGuaranteedNotToBeUndefOrPoison(Op.getOperand(0), DemandedLHS,
+                                                 Kind, Depth + 1)) &&
+           (!DemandedRHS ||
+            DAG.isGuaranteedNotToBeUndefOrPoison(Op.getOperand(1), DemandedRHS,
+                                                 Kind, Depth + 1));
+  }
   case X86ISD::PACKSS:
   case X86ISD::PACKUS: {
     APInt DemandedLHS, DemandedRHS;
-    getPackDemandedElts(Op.getSimpleValueType(), DemandedElts, DemandedLHS,
+    getPackDemandedElts(Op.getValueType(), DemandedElts, DemandedLHS,
                         DemandedRHS);
     return (!DemandedLHS ||
             DAG.isGuaranteedNotToBeUndefOrPoison(Op.getOperand(0), DemandedLHS,
@@ -47011,6 +47023,15 @@ bool X86TargetLowering::isGuaranteedNotToBeUndefOrPoisonForTargetNode(
            (!DemandedRHS ||
             DAG.isGuaranteedNotToBeUndefOrPoison(Op.getOperand(1), DemandedRHS,
                                                  Kind, Depth + 1));
+  }
+  case X86ISD::PSADBW: {
+    unsigned NumSrcElts =
+        Op.getOperand(0).getValueType().getVectorNumElements();
+    APInt DemandedSrcElts = APIntOps::ScaleBitMask(DemandedElts, NumSrcElts);
+    return DAG.isGuaranteedNotToBeUndefOrPoison(
+               Op.getOperand(0), DemandedSrcElts, Kind, Depth + 1) &&
+           DAG.isGuaranteedNotToBeUndefOrPoison(
+               Op.getOperand(1), DemandedSrcElts, Kind, Depth + 1);
   }
   case X86ISD::INSERTPS:
   case X86ISD::BLENDI:
@@ -47065,6 +47086,10 @@ bool X86TargetLowering::isGuaranteedNotToBeUndefOrPoisonForTargetNode(
     return DAG.isGuaranteedNotToBeUndefOrPoison(Src, Kind, Depth + 1);
   }
   case X86ISD::VZEXT_LOAD:
+    // Upper elements are known zero.
+    if (!DemandedElts[0])
+      return true;
+    [[fallthrough]];
   case X86ISD::VBROADCAST_LOAD:
   case X86ISD::SUBV_BROADCAST_LOAD: {
     // If we're loading from the constant pool, check if the constant
@@ -47174,6 +47199,9 @@ bool X86TargetLowering::canCreateUndefOrPoisonForTargetNode(
   // SSE packs.
   case X86ISD::PACKSS:
   case X86ISD::PACKUS:
+    return false;
+  // SSE sum-of-absdiff.
+  case X86ISD::PSADBW:
     return false;
   // SSE target shuffles.
   case X86ISD::INSERTPS:
