@@ -4798,8 +4798,9 @@ Sema::CreateCapturedStmtRecordDecl(CapturedDecl *&CD, SourceLocation Loc,
   RD->startDefinition();
 
   assert(NumParams > 0 && "CapturedStmt requires context parameter");
+  // CurContext need not be DC (e.g. the body of a requires-expression).
   CD = CapturedDecl::Create(Context, CurContext, NumParams);
-  DC->addDecl(CD);
+  CurContext->addDecl(CD);
   return RD;
 }
 
